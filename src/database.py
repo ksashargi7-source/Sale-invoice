@@ -27,21 +27,6 @@ class MatchingRun(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
-
-
-class SaleAppSetting(Base):
-    """Key-value runtime configuration persisted for Sale Matcher."""
-
-    __tablename__ = "sale_app_settings"
-
-    key: Mapped[str] = mapped_column(String(100), primary_key=True)
-    value: Mapped[str] = mapped_column(String(2000), nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
-        nullable=False,
-    )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     output_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     total_rows: Mapped[int] = mapped_column(Integer, nullable=False)
