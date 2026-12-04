@@ -243,8 +243,19 @@ def _render_login_gate() -> None:
                     db_store = DatabaseStore(config.database_url)
                     auth_result = db_store.authenticate_user(username, password)
                     if auth_result is not None:
-                        st.session_state["auth_user"], st.session_state["auth_role"] = auth_result
-                        st.rerun()
+                        auth_user, auth_role = auth_result
+                        role_key = (auth_role or "").strip().lower()
+                        if role_key in config.blocked_roles or (
+                            config.allowed_roles and role_key not in config.allowed_roles
+                        ):
+                            st.error(
+                                f"Access denied: account '{auth_user}' (role: {auth_role}) "
+                                "is not permitted to access Sale Matcher."
+                            )
+                        else:
+                            st.session_state["auth_user"] = auth_user
+                            st.session_state["auth_role"] = auth_role
+                            st.rerun()
                     else:
                         st.error("Invalid username or password.")
                 except Exception as exc:

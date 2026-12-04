@@ -31,6 +31,14 @@ class AppConfig:
     )
 
     database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./sale_matching.db"))
+    allowed_roles: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            r.strip().lower()
+            for r in os.getenv("ALLOWED_ROLES", "").split(",")
+            if r.strip()
+        )
+    )
+    blocked_roles: tuple[str, ...] = ("po",)
 
     supported_invoice_extensions: tuple[str, ...] = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff")
     comment_author: str = "Sale Matcher AI"
