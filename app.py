@@ -194,6 +194,17 @@ st.markdown(
 )
 
 config = AppConfig()
+if config.database_url:
+    try:
+        _saved_settings = DatabaseStore(config.database_url).get_settings()
+        if _saved_settings.get("gemini_api_key"):
+            config.gemini_api_key = _saved_settings["gemini_api_key"]
+        if _saved_settings.get("gemini_model"):
+            config.gemini_model = _saved_settings["gemini_model"]
+        if _saved_settings.get("chandra_ocr_method"):
+            config.chandra_ocr_method = _saved_settings["chandra_ocr_method"]
+    except Exception:
+        pass
 
 if "auth_user" not in st.session_state:
     st.session_state["auth_user"] = None
@@ -284,7 +295,12 @@ with hdr_right:
         st.session_state["auth_role"] = None
         st.rerun()
 
-tab_audit, tab_files = st.tabs(["Run Audit", "Uploaded Invoices"])
+is_admin = (st.session_state.get("auth_role") or "").strip().lower() == "admin"
+if is_admin:
+    tab_audit, tab_files, tab_admin = st.tabs(["Run Audit", "Uploaded Invoices", "Admin Settings"])
+else:
+    tab_audit, tab_files = st.tabs(["Run Audit", "Uploaded Invoices"])
+    tab_admin = None
 
 # ---------------------------------------------------------------------------
 # TAB 1: RUN AUDIT (DUAL LOCAL UPLOAD: EXCEL + INVOICE FILES)
@@ -554,3 +570,119 @@ with tab_files:
             for f in uploaded_invoices
         ]
         st.dataframe(pd.DataFrame(file_rows), width="stretch", hide_index=True)
+
+# ---------------------------------------------------------------------------
+# TAB 3: ADMIN SETTINGS (INTEGRATIONS & USER MANAGEMENT)
+# ---------------------------------------------------------------------------
+if tab_admin is not None:
+    with tab_admin:
+        if not config.database_url:
+            st.error("Database connection (`DATABASE_URL`) is not configured.")
+        else:
+            admin_store = DatabaseStore(config.database_url)
+            col_cfg, col_usr = st.columns(2)
+
+            with col_cfg:
+                st.subheader("Integration Settings")
+                st.caption("Saved in `sale_app_settings` and applied to all Sale Matcher runs.")
+                masked_key = (
+                    f"{config.gemini_api_key[:6]}...{config.gemini_api_key[-4:]}"
+                    if len(config.gemini_api_key) > 10
+                    else ("Configured" if config.gemini_api_key else "Not set")
+                )
+                ocr_options = ["gemini_vision", "pymupdf_fallback", "hf", "vllm", "transformers"]
+                ocr_idx = (
+                    ocr_options.index(config.chandra_ocr_method)
+                    if config.chandra_ocr_method in ocr_options
+                    else 0
+                )
+                with st.form("admin_integration_form", clear_on_submit=False):
+                    new_api_key = st.text_input(
+                        "Gemini API Key",
+                        type="password",
+                        placeholder=f"Current: {masked_key} (leave blank to keep)",
+                    )
+                    new_model = st.text_input(
+                        "Gemini Model",
+                        value=config.gemini_model,
+                    )
+                    new_ocr = st.selectbox(
+                        "OCR Method",
+                        options=ocr_options,
+                        index=ocr_idx,
+                    )
+                    save_cfg = st.form_submit_button("Save Integration Settings", type="primary")
+
+                if save_cfg:
+                    updates: dict[str, str] = {
+                        "gemini_model": new_model.strip() or config.gemini_model,
+                        "chandra_ocr_method": new_ocr,
+                    }
+                    if new_api_key.strip():
+                        updates["gemini_api_key"] = new_api_key.strip()
+                    admin_store.set_settings(updates)
+                    st.success("Integration settings saved.")
+                    st.rerun()
+
+            with col_usr:
+                st.subheader("User Management (Shared DB)")
+                st.caption("Roles: `sales` / `admin` / `both` can access Sale Matcher; `po` is blocked.")
+                role_options = ["sales", "admin", "both", "po", "user"]
+                with st.form("admin_user_form", clear_on_submit=True):
+                    u_name = st.text_input("Username", placeholder="e.g. sales_user1")
+                    u_pass = st.text_input(
+                        "Password",
+                        type="password",
+                        placeholder="Required for new user; optional to update existing",
+                    )
+                    u_role = st.selectbox("Role", options=role_options, index=0)
+                    save_usr = st.form_submit_button("Add / Update User", type="primary")
+
+                if save_usr:
+                    if not u_name.strip():
+                        st.error("Username is required.")
+                    else:
+                        try:
+                            action = admin_store.upsert_user(
+                                u_name.strip(),
+                                u_pass if u_pass else None,
+                                u_role,
+                            )
+                            st.success(f"User '{u_name.strip()}' {action} (role: {u_role}).")
+                            st.rerun()
+                        except ValueError as exc:
+                            st.error(str(exc))
+
+            st.divider()
+            st.subheader("Existing Users")
+            users_list = admin_store.list_users()
+            if users_list:
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "Username": uname,
+                                "Role": urole,
+                                "Created": ucreated.strftime("%Y-%m-%d %H:%M") if ucreated else "",
+                            }
+                            for uname, urole, ucreated in users_list
+                        ]
+                    ),
+                    width="stretch",
+                    hide_index=True,
+                )
+                deletable = [
+                    uname
+                    for uname, _, _ in users_list
+                    if uname.lower() != (st.session_state.get("auth_user") or "").lower()
+                ]
+                if deletable:
+                    del_col1, del_col2 = st.columns([3, 1])
+                    with del_col1:
+                        del_user = st.selectbox("Select user to remove", options=deletable)
+                    with del_col2:
+                        st.write("")
+                        if st.button("Remove User", width="stretch"):
+                            if admin_store.delete_user(del_user):
+                                st.success(f"Removed user '{del_user}'.")
+                                st.rerun()

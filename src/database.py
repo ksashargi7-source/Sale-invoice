@@ -27,6 +27,21 @@ class MatchingRun(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+
+class SaleAppSetting(Base):
+    """Key-value runtime configuration persisted for Sale Matcher."""
+
+    __tablename__ = "sale_app_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(String(2000), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     output_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     total_rows: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -48,6 +63,21 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class SaleAppSetting(Base):
+    """Key-value runtime configuration persisted for Sale Matcher."""
+
+    __tablename__ = "sale_app_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(String(2000), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
 
@@ -213,3 +243,70 @@ class DatabaseStore:
             if verify_password(password, user.password_hash):
                 return user.username, user.role
             return None
+
+    def list_users(self) -> list[tuple[str, str, datetime]]:
+        """Return (username, role, created_at) for all users ordered by username."""
+        self.init_db()
+        stmt = select(User.username, User.role, User.created_at).order_by(func.lower(User.username))
+        with Session(self.engine) as session:
+            return [(r.username, r.role, r.created_at) for r in session.execute(stmt).all()]
+
+    def upsert_user(self, username: str, password: str | None, role: str) -> str:
+        """Create a new user or update an existing user's role/password. Returns 'created' or 'updated'."""
+        self.init_db()
+        clean_user = username.strip()
+        clean_role = role.strip().lower() or "sales"
+        with Session(self.engine) as session:
+            existing = session.execute(
+                select(User).where(func.lower(User.username) == clean_user.lower())
+            ).scalar_one_or_none()
+            if existing is None:
+                if not password:
+                    raise ValueError("Password is required when creating a new user.")
+                session.add(
+                    User(
+                        username=clean_user,
+                        password_hash=hash_password(password),
+                        role=clean_role,
+                    )
+                )
+                session.commit()
+                return "created"
+            existing.role = clean_role
+            if password:
+                existing.password_hash = hash_password(password)
+            session.commit()
+            return "updated"
+
+    def delete_user(self, username: str) -> bool:
+        """Delete a user by username. Returns True if deleted, False if not found."""
+        self.init_db()
+        clean_user = username.strip()
+        with Session(self.engine) as session:
+            existing = session.execute(
+                select(User).where(func.lower(User.username) == clean_user.lower())
+            ).scalar_one_or_none()
+            if existing is None:
+                return False
+            session.delete(existing)
+            session.commit()
+            return True
+
+    def get_settings(self) -> dict[str, str]:
+        """Return all persisted Sale Matcher runtime settings."""
+        self.init_db()
+        with Session(self.engine) as session:
+            rows = session.execute(select(SaleAppSetting.key, SaleAppSetting.value)).all()
+            return {r.key: r.value for r in rows}
+
+    def set_settings(self, values: dict[str, str]) -> None:
+        """Upsert multiple runtime settings into sale_app_settings."""
+        self.init_db()
+        with Session(self.engine) as session:
+            for key, val in values.items():
+                existing = session.get(SaleAppSetting, key)
+                if existing is None:
+                    session.add(SaleAppSetting(key=key, value=val))
+                else:
+                    existing.value = val
+            session.commit()
