@@ -257,17 +257,29 @@ def test_deterministic_post_verify_material_client_gst() -> None:
     )
     assert mat_partial.status == "MISMATCH"
 
-    # Legal suffix / M/s variations of exact same client name must MATCH
-    cli = _post_verify_result(
+    # Private Limited vs Pvt Ltd must MISMATCH (even if LLM marked MATCH)
+    cli_pvt = _post_verify_result(
         ParameterComparisonResult(
             parameter_name="Client Name",
             excel_value="ABC Energy Private Limited",
-            invoice_value="M/S. ABC ENERGY PVT. LTD.",
-            status="MISMATCH",
-            comment="Different suffix",
+            invoice_value="ABC ENERGY PVT LTD",
+            status="MATCH",
+            comment="",
         )
     )
-    assert cli.status == "MATCH"
+    assert cli_pvt.status == "MISMATCH"
+
+    # Exact same client name (case-insensitive) must MATCH
+    cli_exact = _post_verify_result(
+        ParameterComparisonResult(
+            parameter_name="Client Name",
+            excel_value="ABC Energy Private Limited",
+            invoice_value="abc energy private limited",
+            status="MISMATCH",
+            comment="Case",
+        )
+    )
+    assert cli_exact.status == "MATCH"
 
     # Partial client name (e.g. ENERGIZING vs RECAP SYSTEM ENERGIZING) must MISMATCH even if LLM marked MATCH
     cli_partial = _post_verify_result(

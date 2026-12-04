@@ -20,18 +20,11 @@ def _material_names_match(ex: str, inv: str) -> bool:
 
 
 def _norm_company(name: str) -> str:
-    s = name.lower().replace("&", " and ")
-    s = re.sub(r"\bm\s*/\s*s\.?\b", " ", s)
-    s = re.sub(
-        r"\b(private\s+limited|pvt\.?\s*ltd\.?|limited|ltd\.?|llp|inc\.?|co\.?|company)\b",
-        " ",
-        s,
-    )
-    return "".join(_norm_tokens(s))
+    return "".join(_norm_tokens(name))
 
 
 def _client_names_match(ex: str, inv: str) -> bool:
-    """Exact normalized match for Client Name (ignoring case, M/s prefix, legal suffixes, punctuation)."""
+    """Exact normalized match for Client Name (ignoring only case, spaces, and punctuation)."""
     c_ex = _norm_company(ex)
     c_inv = _norm_company(inv)
     return bool(c_ex and c_inv and c_ex == c_inv)
@@ -187,9 +180,9 @@ class GeminiInvoiceComparator:
             "'1,755.65' vs '1755.65', 'Rs. 692.18' vs '692.18', and '500 kg' vs '500' as MATCH.\n"
             "   - Units & Categories: treat 'KGS' vs 'Kg'/'KG', 'NOS' vs 'Nos'/'Pcs', and 'Sales / B2B' vs 'B2B' as MATCH.\n"
             "   - Client Name: MUST match the EXACT company name (all words and exact spelling/characters). "
-            "Only ignore case, 'M/S' / 'M/s' prefix, dots/commas/hyphens, '&' vs 'and', spaces, and legal suffix variations "
-            "('Pvt Ltd' / 'Pvt. Ltd.' / 'Private Limited', 'Ltd' / 'Limited', 'LLP', 'Co.' / 'Company'). "
-            "If ANY word or letter is missing, added, or misspelled (e.g., 'ENERGIZING' vs 'RECAP SYSTEM ENERGIZING'), mark MISMATCH.\n"
+            "Only ignore case, spaces, and punctuation (dots/commas/hyphens). "
+            "Do NOT treat 'Private Limited' vs 'Pvt Ltd' (or 'Limited' vs 'Ltd', or added/missing 'M/s') as a match — "
+            "if ANY word or abbreviation differs (e.g., 'Private Limited' vs 'Pvt Ltd', or 'ENERGIZING' vs 'RECAP SYSTEM ENERGIZING'), mark MISMATCH.\n"
             "   - GST No / GSTIN: ignore spaces and letter casing, but mark MISMATCH if any character or digit differs.\n"
             "   - Material Type: MUST match the EXACT material/item name (all words and exact spelling/characters). "
             "Only ignore case, spaces, and punctuation (e.g., '15 AH' vs '15AH'). "
